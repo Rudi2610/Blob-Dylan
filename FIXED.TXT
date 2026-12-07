@@ -17,8 +17,6 @@
      reboots the PC
    * some extra size work to fit it all back under 8 KB: 8189 bytes
 
-   Graphics and music are the same as in the party version.
-
    Tested in 86Box (Voodoo 1 and 2) and DOSBox-X. PLL/DAC init is still
    missing, so on a real card, try running a Glide program first. The
    clocks stay set after it.
