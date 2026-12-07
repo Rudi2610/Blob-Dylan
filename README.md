@@ -30,4 +30,4 @@ The intro is packed by a context mixing packer written as FASM macros, so the bu
 
 ## Help wanted
 
-Got a real Voodoo 1 or 2? Please report how it runs, or help with the PLL/DAC init, in the Pouët thread: [THREAD LINK]
+Got a real Voodoo 1 or 2? Please report how it runs, or help with the PLL/DAC init, in the [Pouët thread](https://www.pouet.net/topic.php?which=13134)
