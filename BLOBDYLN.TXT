@@ -1,0 +1,237 @@
+
+  B  L  O  B      D  Y  L  A  N            PC MS-DOS 8K Intro for In‚rcia 2026
+  ____________________________________________________________________________
+  SPECS
+
+  cpu .............. 486 or better with FPU (uses BSWAP and the x87)
+  memory ........... 16 MB
+  graphics ......... 3dfx Voodoo 1
+  sound ............ AdLib / OPL2 compatible at 388h (any SB with OPL)
+  os ............... Pure MS-DOS, real mode, A20 must be on.
+                     The intro switches to protected mode by itself.
+  esc .............. Quit at any time
+
+  DOSBox-X (what we used):
+
+    [dosbox]    machine     = svga_s3
+                memsize     = 16
+    [cpu]       core        = dynamic_x86
+                cputype     = pentium_iii
+                cycles      = max      (or fixed 407000 = PIII 866 MHz)
+    [voodoo]    voodoo_card = opengl   (software flickers)
+    [sblaster]  sbtype      = sb16
+                oplmode     = auto     (or opl2)
+
+
+  Not tested on real hardware. The Voodoo is expected at D0000000h, so if
+  your BIOS puts it somewhere else, then no blobs for you ;)
+
+  ____________________________________________________________________________
+  MORE BLOB DYLAN INFO
+
+  Hand-coded down to the last byte. No Glide, no DOS extender, no VESA.
+  The engine started out as OKTAEDER.COM, probably the first 256-byte intro
+  for the 3dfx Voodoo 1: https://www.pouet.net/prod.php?which=106464
+
+  Since then it has grown up:
+  * The same PCI wake-up loop, but now the whole pipeline is set up:
+    Z-buffer, dithering, 640x480 clipping and the texture unit
+  * Unreal mode is gone: a hand-made GDT and IDT let IRQ 0 play the music.
+    The keyboard is polled, all other IRQs are masked
+  * Textures: bilinear filtered, and a 256x256 env map sphere mapped onto
+    the blob
+  * Alpha blending, so the texts fade in and out
+  * From the octahedron's 8 triangles to a whole mesh, rebuilt every frame
+  * A clean exit: PIT, PIC mask and the real mode interrupt table are
+    restored, the Voodoo is turned off and you are back in DOS
+  * 256 bytes became 8089, with room for music and a packer
+
+  The scenes were laid out in our own demotool, the one we made Blackout
+  State with (released at Black Valley 2026). It now has a Voodoo 1 view,
+  so we could watch the intro take shape while we worked on the texts,
+  colours, moves and timing. The tool writes out the scene data, and FASM
+  builds the .COM from it.
+
+  Graphics
+  --------
+  The env map is 256x256 texels, worked out one by one for every scene
+  from two colours, sky and ground:
+
+    v      = how far the texel is from the horizon
+    w      = 0 to 1 over the 96 texels round the horizon
+    colour = ground + (sky-ground)*w      ;the horizon blend
+           - v*v/100                      ;darker away from it
+           + 65536/(d*d+64)               ;a white sun, d texels away
+
+  Most scenes add a golden spiral round the middle, where the radius grows
+  by phi every quarter turn, and the egg's scene gets a fine grain
+  instead. A 2x2 dither hides the 5-bit colour steps, and the bilinear
+  filter smooths it out. The intro draws 16 rows of it a frame, so a new
+  scene never stalls.
+
+  The background is a noise texture.
+
+  We grab the 8x8 BIOS font and draw it as Voodoo triangles, one rectangle
+  for every run of pixels. Yes, really. The small text is a stroke font
+  made of straight lines, and besides all the env mapping there is a bit of
+  flat shading too.
+
+  Every register the Voodoo has is in 3dfx's "Voodoo Graphics" spec,
+  the bible for this kind of thing:
+  http://www.o3one.org/hwdocs/video/voodoo_graphics.pdf
+
+  Music
+  -----
+  The intro runs for about 2 minutes: 8 scenes of 8 bars each. Response
+  tracked the song in OpenMPT with AdLib instruments and saved it to good
+  ol' .s3m. We converted it to a tiny custom format, packed along with the
+  code. The player runs it on 4 OPL2 channels, with the chip's own waveforms.
+
+  The music is the boss here. The intro has no clock of its own and simply
+  follows the music's timer, so the scenes change right on the bar on slow
+  and fast machines alike. The player also tells the graphics which sound
+  each note plays, so the background flashes on the kick drum, and some
+  things dance to the snare, in time with the player's clock.
+
+  All the talking to the OPL2 goes through these 11 bytes:
+
+  ad_w:                   ;ah=register, al=value
+          mov dx, 388h    ;address port
+          xchg al, ah
+          out dx, al      ;register
+          inc dx          ;389h, data port
+          xchg al, ah
+          out dx, al      ;value
+          ret             ;no waits. dosbox don't care, a real opl2 might
+
+  To see what all the registers do, read the old classic "Programming the
+  AdLib/Sound Blaster FM Music Chips" by Jeffrey S. Lee (1992):
+  https://bochs.sourceforge.io/techspec/adlib_sb.txt
+
+  The packer
+  ----------
+  A home-made context-mixing packer, written in FASM's macro language. It
+  runs while FASM assembles, and packs the code one bit at a time. Each of
+  its 8 models guesses the next bit from its own pick of the bytes before
+  it, counting back: byte 1, bytes 1 and 2, or bytes 1 and 4. That suits
+  x86 code, where an instruction is an opcode followed by addresses and
+  numbers: the opcode a few bytes back says more about what comes next than
+  the number right before it. A logistic mixer weighs their guesses into
+  one probability, and a binary range coder stores each bit with it: the
+  better the guess, the less it costs, often just a tiny fraction of a bit.
+  After every bit, both the models and the mixer learn.
+
+  The decoder in the .COM makes the very same guesses in the same order,
+  so no model has to be stored. Everything is learned again while
+  unpacking, in 2 MB of tables, and then it jumps to the code.
+
+  And here it is for real, one bit leaving the range decoder:
+
+          mov ecx, [ebp+CM_RNG]
+          mov edx, ecx
+          shr edx, 12
+          imul edx, eax   ;bound=range/4096*p
+          sub ecx, edx
+          sub [ebp+CM_COD], edx   ;code below bound?
+          jnc Z           ;nope: a 0
+          add [ebp+CM_COD], edx   ;yes: a 1,
+          mov ecx, edx    ;range=bound
+  Z:                      ;same guess, same split, same bit. magic.
+
+  Seriously inspired by Crinkler, the legendary intro packer by Mentor/TBC
+  and Blueberry/Loonies. Both packers look at the same kind of context, but
+  they guess in different ways. We define:
+
+    bit      the real bit, 0 or 1 (-1 or +1 when a model learns)
+    context  the bytes a model looks at, plus the bits of this byte so
+             far, hashed into a table slot
+    t[i]     model i's guess, from -1 to +1: below 0 says 0, above 0
+             says 1, and the further from 0, the surer it is
+    w[i]     how much the mixer trusts model i
+    squash   squash(x) = 1/(1+e^-x), turns any number into 0..1
+    p        the chance that the bit is a 1, from 0 to 1
+    n0, n1   (crinkler) the 0s and 1s seen, weighted and summed
+
+  Then, for every bit:
+
+  ;ours, like matt mahoney's paq
+    for each model i:
+      t[i] = guess[i][context]          ;<0 says 0, >0 says 1
+    p = squash(sum of w[i]*t[i])        ;the mixer: one probability
+    code the bit with p
+    for each model i:
+      w[i] += t[i]*(bit-p)              ;the mixer learns
+      guess[i][context] += (bit-t[i])/4 ;and so does the model
+
+  ;crinkler
+    n0 = n1 = 10
+    for each model i:
+      c0,c1 = count[i][context]         ;0s and 1s seen here before
+      b = 2 if c0 or c1 is 0, else 0    ;never been wrong: 4x louder
+      n0 += c0 shl (w[i]+b)             ;w[i] is fixed, picked when
+      n1 += c1 shl (w[i]+b)             ;packing, and never changes
+    p = n1/(n0+n1)                      ;the mixer: one probability
+    code the bit with p
+    for each model i:
+      count of the bit += 1             ;only the models learn,
+      the other one halved, if above 1  ;the mixer never does
+
+  As far as we know, the Blob Dylan packer is a bit odd. Small intro
+  packers like Crinkler and oneKpaq count bits and mix them with fixed
+  weights. Ours keeps no counts at all, just one guess per context, and its
+  mixer learns the weights while unpacking, like PAQ and the 64k packer
+  kkrunchy by ryg/farbrausch do. All in a DOS .COM, packed by FASM's macros
+  while it builds.
+
+  Crinkler packs better. We rebuilt its model and tried it on the unpacked
+  code in Blob Dylan, and Crinkler's way packs it close to 300 bytes
+  smaller than ours. The big difference is the counts. Crinkler's counts
+  tell how often a context has been seen, so 20 ones in a row weigh far
+  more than a single one, and a context that has never been wrong gets 4
+  times the say. Our t only says how sure a model is, not how much it has
+  seen: a single 1 already moves it a good way towards 1, and the mixer
+  can't tell that apart from a long, mixed history. The packer can still
+  get better in its own way. Next intro, maybe.
+
+  Want to know how the guessing and mixing work? Read "Data Compression
+  Explained" by Matt Mahoney, the man behind PAQ:
+  https://mattmahoney.net/dc/dce.html#Section_43
+
+  The Blob (dylans)
+  -----------------
+  The blobs are not metaballs. They are a 40x40x40 grid of noise run by a
+  3D cellular automaton, an idea I had back in 2009 but never got around to
+  coding. Until now.
+
+  How it works:
+  1. The rule. Every cell is empty, alive or fading. Count the live cells
+     among its 26 neighbours: an empty cell is born on some counts, a live
+     one survives on others, otherwise it starts fading and is gone a few
+     steps later ("Generations" rules). The main rule simply says crowded
+     cells live and lonely ones die, and that makes blobs that melt
+     together. The world wraps around, so no edge eats the blobs.
+  2. The blur. Count the live cells in 3x3x3 blocks and let the field
+     glide slowly towards that count. The flicker of the automaton becomes
+     smooth movement.
+  3. The mesh. Surface nets: one vertex in every cell the surface goes
+     through, one quad on every grid edge it cuts. No tables, and only a
+     third of the triangles marching tetrahedra would make. Still up to
+     about 17000 a frame, and the half facing away is skipped.
+  4. The normals. Each cell gets the gradient of the field, the way it
+     slopes, and each quad adds its 4 gradients to its 4 corners. That way
+     the reflections flow instead of looking like a disco ball.
+  5. Draw it environment mapped on the Voodoo. Done.
+
+  A few of the scenes use other rules, and there are lots to pick from:
+  about 18 million billion ways to choose the birth and survival counts,
+  before even counting the fading steps. In my rule explorer you press R
+  to roll a random rule, then just sit back and watch. Most of them turn
+  into static noise or freeze. Only about 1 in 90 makes blobs that move,
+  and of 20000 tries just 2 were nearly as blobby as the main rule. I
+  didn't have time to go hunting for more this time, so there are still
+  plenty of blobs out there waiting to be found.
+
+  Every scene starts from a fixed seed, so the intro looks the same
+  every time.
+
+  - Rudi

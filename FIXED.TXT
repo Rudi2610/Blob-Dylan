@@ -1,0 +1,29 @@
+   B  L  O  B      D  Y  L  A  N      fixed version
+
+   The party version only ran in DOSBox-X. This one also runs in 86Box
+   (Voodoo 1 and 2) and should get further on a real card:
+
+   * PCI detection: asks the PCI BIOS for a Voodoo 2, then a Voodoo 1.
+     The intro uses a fixed address, so at init it writes D0000000h
+     over the address the BIOS gave the card. Reading BAR0 and using
+     the BIOS's address would be safer, but it needs more size work,
+     and I didn't get to that before testing. Maybe in a later version
+   * the init registers are unlocked
+   * 640x480 timing and a gamma table, the way Glide sets them up
+   * triangles sorted properly, as 86Box and real cards want them
+   * waits for the buffer swap before the next frame
+   * AdLib OPL2 write delays, also when the notes are turned off at exit
+   * leaves protected mode from a 16-bit code segment, so ESC no longer
+     reboots the PC
+   * some extra size work to fit it all back under 8 KB: 8189 bytes
+
+   Graphics and music are the same as in the party version.
+
+   Tested in 86Box (Voodoo 1 and 2) and DOSBox-X. PLL/DAC init is still
+   missing, so on a real card, try running a Glide program first. The
+   clocks stay set after it.
+
+   86Box: Voodoo recompiler off and 2 render threads, else the iterated
+   alpha goes black.
+
+   The source is in SOURCE\.  Build: fasm blobdyln.asm blobdyln.com
