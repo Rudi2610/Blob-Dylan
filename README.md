@@ -30,4 +30,8 @@ The intro is packed by a context mixing packer written as FASM macros, so the bu
 
 ## Help wanted
 
-Got a real Voodoo 1 or 2? Please report how it runs, or help with the PLL/DAC init, in the [Pouët thread](https://www.pouet.net/topic.php?which=13134)
+Got a real Voodoo 1 or 2? Testers and coders are very welcome:
+
+- **Test reports:** open an [issue](../../issues) with your card, motherboard, CPU and what you saw (a photo or video helps).
+- **Code:** pull requests for a minimal PLL/DAC init that fits the 8k budget are welcome.
+- **Chat:** see [Discussions](../../discussions), or the [Pouët thread](https://www.pouet.net/topic.php?which=13134).
